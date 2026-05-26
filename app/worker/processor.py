@@ -21,13 +21,15 @@ from app.models import (
     SubmissionStatus,
 )
 from app.utils import sanitize_attachment_filename, validate_stored_path
-from app.worker.ai_agent import generate_rejection_reply
+from app.worker.ai_agent import generate_acceptance_reply, generate_rejection_reply
 from app.worker.email_parser import ParsedEmail, parse_raw_email
 from app.worker.imap_client import IMAPClient
 from app.worker.rule_checker import check_submission_rules
 from app.worker.smtp_client import send_reply
 
 logger = logging.getLogger(__name__)
+
+_HW_KEYWORDS = ["作业", "homework", "hw", "提交", "submission", "assignment"]
 
 
 class SubmissionResult(str, enum.Enum):
@@ -51,7 +53,6 @@ class EmailProcessor:
         stats = {"total": 0, "processed": 0, "failed": 0, "duplicate": 0, "skipped": 0,
                   "retried": 0}
 
-        # Process retry queue first
         retried = await self._process_retry_queue()
         stats["retried"] = retried
 
@@ -60,7 +61,9 @@ class EmailProcessor:
             return stats
         stats["total"] = len(uids)
 
-        for uid in uids:
+        for i, uid in enumerate(uids):
+            if i > 0 and i % 50 == 0:
+                logger.info("Progress: %d/%d emails scanned...", i, len(uids))
             try:
                 result = await self._process_uid(uid)
                 stats[result] += 1
@@ -124,6 +127,27 @@ class EmailProcessor:
                 return "failed"
 
             parsed = parse_raw_email(raw, uid)
+
+            # Skip non-homework emails by subject
+            if not any(kw in parsed.subject.lower() for kw in _HW_KEYWORDS):
+                await self._imap.mark_seen(uid)
+                return "skipped"
+
+            # Skip emails with invalid sender
+            if not parsed.from_address or "@" not in parsed.from_address:
+                email_msg_skip = EmailMessage(
+                    imap_uid=uid,
+                    message_id=parsed.message_id,
+                    from_address=parsed.from_address,
+                    subject=parsed.subject,
+                    processed=True,
+                    processing_status=ProcessingStatus.failed,
+                    error_message="Invalid or missing from_address",
+                )
+                db.add(email_msg_skip)
+                await db.commit()
+                await self._imap.mark_seen(uid)
+                return "skipped"
 
             # Check for duplicate by Message-ID
             if parsed.message_id:
@@ -346,6 +370,43 @@ class EmailProcessor:
                 file_hash=att.content_hash,
             ))
 
+        logger.info("Submission ACCEPTED: student=%s assignment=%s files=%d",
+                    student.name, assignment.title, len(parsed.attachments))
+
+        # Send acceptance confirmation
+        file_names = [att.filename for att in parsed.attachments]
+        accept_body = await generate_acceptance_reply(
+            assignment_title=assignment.title,
+            student_name=student.name,
+            student_id=student.student_id,
+            files=file_names,
+        )
+        accept_subject = f"Re: {parsed.subject}" if not parsed.subject.startswith("Re:") else parsed.subject
+        sent_ok = await send_reply(
+            to_address=parsed.from_address,
+            subject=accept_subject,
+            body_text=accept_body,
+        )
+        if sent_ok:
+            db.add(ReplyLog(
+                email_message_id=email_msg.id,
+                submission_id=submission.id,
+                to_address=parsed.from_address,
+                subject=accept_subject,
+                body=accept_body,
+                status="sent",
+            ))
+        else:
+            db.add(ReplyLog(
+                email_message_id=email_msg.id,
+                submission_id=submission.id,
+                to_address=parsed.from_address,
+                subject=accept_subject,
+                body=accept_body,
+                status="failed",
+                error_message="SMTP send failed",
+            ))
+
         return SubmissionResult.accepted
 
     # ── Helpers ──
@@ -441,6 +502,12 @@ class EmailProcessor:
         failures: list[str],
     ) -> None:
         """Generate and send a rejection reply. Updates email_msg status on SMTP failure."""
+        if not parsed.from_address or "@" not in parsed.from_address:
+            logger.warning("Skipping reply: invalid from_address '%s'", parsed.from_address)
+            email_msg.processing_status = ProcessingStatus.failed
+            if not email_msg.error_message:
+                email_msg.error_message = "无法发送回信：发件人地址无效"
+            return
         student_name = parsed.student_name or "同学"
         student_id = parsed.student_id or "未知"
 

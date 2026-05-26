@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import verify_admin_key
@@ -88,3 +88,14 @@ async def get_rules(assignment_id: int, db: AsyncSession = Depends(get_db)):
     if rule is None:
         raise HTTPException(status_code=404, detail="Rules not found for this assignment")
     return rule
+
+
+@router.delete("/{assignment_id}", status_code=200, dependencies=[Depends(verify_admin_key)])
+async def delete_assignment(assignment_id: int, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Assignment).where(Assignment.id == assignment_id))
+    a = result.scalar_one_or_none()
+    if a is None:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    await db.delete(a)
+    await db.commit()
+    return {"deleted": True}

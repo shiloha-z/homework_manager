@@ -23,7 +23,7 @@ async def send_reply(to_address: str, subject: str, body_text: str) -> bool:
         smtp = aiosmtplib.SMTP(
             hostname=settings.smtp_host,
             port=settings.smtp_port,
-            use_tls=settings.smtp_use_tls,
+            start_tls=settings.smtp_use_tls,
         )
         await smtp.connect()
         await smtp.login(settings.smtp_username, settings.smtp_password)

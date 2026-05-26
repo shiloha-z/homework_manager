@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import asyncio
-import email
+import datetime
 import logging
-from typing import AsyncIterator
+import re as _re
 
 import aioimaplib
 
@@ -22,7 +21,17 @@ class IMAPClient:
             port=settings.imap_port,
         )
         await self._client.wait_hello_from_server()
-        await self._client.login(settings.imap_username, settings.imap_password)
+        login_result = await self._client.login(
+            settings.imap_username, settings.imap_password
+        )
+        if login_result.result != "OK":
+            error_msg = (
+                str(login_result.lines) if login_result.lines else "unknown error"
+            )
+            raise RuntimeError(
+                f"IMAP login failed: {error_msg}. "
+                "Check IMAP_HOST, IMAP_PORT, IMAP_USERNAME, and IMAP_PASSWORD in .env"
+            )
         await self._client.select("INBOX")
         logger.info("IMAP connected and INBOX selected")
 
@@ -35,70 +44,61 @@ class IMAPClient:
             self._client = None
 
     async def fetch_unprocessed_uids(self) -> list[str]:
-        """Fetch UIDs of all messages in INBOX. Returns all UIDs;
-        deduplication against DB is done in the processor."""
         if not self._client:
             raise RuntimeError("IMAP client not connected")
 
-        result = await self._client.uid_search("ALL")
+        result = await self._client.uid_search("UNSEEN")
         if result.result != "OK":
             logger.warning("IMAP SEARCH failed: %s", result)
             return []
 
-        uids = result.lines[0].decode("utf-8").split() if result.lines else []
-        logger.info("Found %d messages in INBOX", len(uids))
-        return [uid.decode("utf-8") if isinstance(uid, bytes) else str(uid) for uid in uids]
+        uids: list[str] = []
+        for line in result.lines:
+            if isinstance(line, bytes):
+                uids.extend(line.decode("utf-8").split())
+            elif isinstance(line, str):
+                uids.extend(line.split())
+        logger.info("Found %d unseen messages", len(uids))
+        return uids
 
     async def fetch_message_by_uid(self, uid: str) -> bytes | None:
-        """Fetch raw message bytes by UID."""
         if not self._client:
             raise RuntimeError("IMAP client not connected")
 
-        result = await self._client.uid_fetch(uid, "(RFC822)")
+        result = await self._client.uid("fetch", uid, "(RFC822)")
         if result.result != "OK":
             logger.warning("IMAP FETCH failed for UID %s: %s", uid, result)
             return None
 
-        # aioimaplib returns fetch results in lines
-        raw_data: list[bytes] = []
+        # aioimaplib 2.x: email body is in bytearray line
         for line in result.lines:
-            if isinstance(line, bytes):
-                raw_data.append(line)
-            elif hasattr(line, "__iter__") and not isinstance(line, (str, bytes)):
-                # Sequence of byte sequences from a fetch response
-                for item in line:
-                    if isinstance(item, bytes):
-                        raw_data.append(item)
+            if isinstance(line, bytearray):
+                return bytes(line)
 
-        full = b"\r\n".join(raw_data)
+        # Fallback: collect all bytes and extract literal
+        all_bytes = b""
+        for line in result.lines:
+            if isinstance(line, (bytes, bytearray)):
+                all_bytes += bytes(line)
 
-        # Extract the RFC822 body from the fetch response
-        msg = email.message_from_bytes(full)
-        # If the fetch response wrapped it, extract payload
-        if msg.is_multipart():
-            for part in msg.walk():
-                content_type = part.get_content_type()
-                if content_type == "message/rfc822":
-                    payload = part.get_payload(decode=True)
-                    if payload:
-                        return payload
-        # For non-multipart, the whole thing might be the message
-        # Let's try to find the actual message
-        if full.startswith(b"* ") or b" FETCH " in full:
-            # Parse the FETCH response to extract the RFC822 part
-            import re as _re
+        match = _re.search(rb"RFC822\s*\{(\d+)\}", all_bytes)
+        if match:
+            size = int(match.group(1))
+            start = match.end()
+            if all_bytes[start:start+2] == b"\r\n":
+                start += 2
+            elif all_bytes[start:start+1] == b"\n":
+                start += 1
+            content = all_bytes[start : start + size]
+            if content:
+                return content
 
-            match = _re.search(rb"\{(\d+)\}\r?\n", full)
-            if match:
-                size = int(match.group(1))
-                start = match.end()
-                return full[start : start + size]
-
-        return full
+        return all_bytes
 
     async def mark_seen(self, uid: str) -> None:
-        """Mark a message as seen by UID."""
-        if not self._client:
+        if not self._client or not settings.mark_seen_on_process:
             return
-        if settings.mark_seen_on_process:
-            await self._client.uid_store(uid, "+FLAGS", "(\\Seen)")
+        try:
+            await self._client.uid("store", uid, "+FLAGS", "(\\Seen)")
+        except Exception:
+            logger.debug("Failed to mark UID %s as seen", uid, exc_info=True)

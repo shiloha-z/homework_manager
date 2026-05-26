@@ -46,12 +46,29 @@ class Course(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    classes: Mapped[list["StudentClass"]] = relationship(
+        back_populates="course", cascade="all, delete-orphan"
+    )
     assignments: Mapped[list["Assignment"]] = relationship(
         back_populates="course", cascade="all, delete-orphan"
     )
     students: Mapped[list["Student"]] = relationship(
         back_populates="course", cascade="all, delete-orphan"
     )
+
+
+class StudentClass(Base):
+    __tablename__ = "classes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    course: Mapped["Course"] = relationship(back_populates="classes")
+    students: Mapped[list["Student"]] = relationship(back_populates="student_class")
 
 
 class Student(Base):
@@ -62,12 +79,17 @@ class Student(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     email: Mapped[str | None] = mapped_column(String(200), nullable=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), nullable=False)
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("classes.id"), nullable=True)
+    group_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
     course: Mapped["Course"] = relationship(back_populates="students")
-    submissions: Mapped[list["Submission"]] = relationship(back_populates="student")
+    student_class: Mapped["StudentClass | None"] = relationship(back_populates="students")
+    submissions: Mapped[list["Submission"]] = relationship(
+        back_populates="student", cascade="all, delete-orphan"
+    )
 
 
 class Assignment(Base):
@@ -85,7 +107,9 @@ class Assignment(Base):
     rules: Mapped[list["SubmissionRule"]] = relationship(
         back_populates="assignment", cascade="all, delete-orphan"
     )
-    submissions: Mapped[list["Submission"]] = relationship(back_populates="assignment")
+    submissions: Mapped[list["Submission"]] = relationship(
+        back_populates="assignment", cascade="all, delete-orphan"
+    )
 
 
 class SubmissionRule(Base):

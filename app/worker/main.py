@@ -10,7 +10,6 @@ import sys
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import settings
-from app.database import Base
 from app.worker.processor import EmailProcessor
 
 logging.basicConfig(
@@ -22,12 +21,18 @@ logger = logging.getLogger("worker")
 
 async def main() -> None:
     engine = create_async_engine(settings.database_url, echo=False)
-
-    # Create tables if they don't exist
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    # Wait for DB to be ready (API creates the tables)
+    for attempt in range(30):
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(lambda c: None)
+            logger.info("Database connection established.")
+            break
+        except Exception:
+            logger.info("Waiting for database... (%d/30)", attempt + 1)
+            await asyncio.sleep(2)
     processor = EmailProcessor(session_factory)
 
     stop_event = asyncio.Event()
@@ -39,10 +44,19 @@ async def main() -> None:
     signal.signal(signal.SIGINT, _shutdown)
     signal.signal(signal.SIGTERM, _shutdown)
 
-    await processor.connect()
-    logger.info(
-        "Worker started. Polling every %d seconds.", settings.poll_interval_seconds
-    )
+    while not stop_event.is_set():
+        try:
+            await processor.connect()
+            logger.info(
+                "Worker started. Polling every %d seconds.", settings.poll_interval_seconds
+            )
+            break
+        except Exception:
+            logger.exception("Failed to connect IMAP, retrying in 30s...")
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=30)
+            except asyncio.TimeoutError:
+                pass
 
     try:
         while not stop_event.is_set():
@@ -53,7 +67,6 @@ async def main() -> None:
             except Exception:
                 logger.exception("Error during poll cycle")
 
-            # Wait with interruptible sleep
             try:
                 await asyncio.wait_for(
                     stop_event.wait(), timeout=settings.poll_interval_seconds

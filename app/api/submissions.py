@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.models import Submission, SubmissionFile, ReviewResult
+from app.models import ReviewResult, Submission, SubmissionFile
 from app.schemas import SubmissionListOut, SubmissionOut
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
@@ -67,3 +70,21 @@ async def get_submission(submission_id: int, db: AsyncSession = Depends(get_db))
     if sub is None:
         raise HTTPException(status_code=404, detail="Submission not found")
     return SubmissionOut.model_validate(sub)
+
+
+@router.get("/files/{file_id}/download")
+async def download_file(file_id: int, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(SubmissionFile).where(SubmissionFile.id == file_id))
+    sf = result.scalar_one_or_none()
+    if sf is None:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    path = Path(sf.stored_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="File not found on disk")
+
+    return FileResponse(
+        path=str(path),
+        filename=sf.original_filename,
+        media_type=sf.mime_type or "application/octet-stream",
+    )

@@ -23,18 +23,36 @@ class CourseOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# ── Class ──
+class ClassCreate(BaseModel):
+    name: str
+
+
+class ClassOut(BaseModel):
+    id: int
+    name: str
+    course_id: int
+    created_at: datetime.datetime
+
+    model_config = {"from_attributes": True}
+
+
 # ── Student ──
 class StudentCreate(BaseModel):
     student_id: str
     name: str
     email: str | None = None
     course_id: int
+    class_id: int | None = None
+    group_number: str | None = None
 
 
 class StudentImportRow(BaseModel):
     student_id: str
     name: str
     email: str | None = None
+    class_name: str | None = None
+    group_number: str | None = None
 
 
 class StudentImportRequest(BaseModel):
@@ -48,6 +66,9 @@ class StudentOut(BaseModel):
     name: str
     email: str | None = None
     course_id: int
+    class_id: int | None = None
+    class_name: str | None = None
+    group_number: str | None = None
     created_at: datetime.datetime
 
     model_config = {"from_attributes": True}

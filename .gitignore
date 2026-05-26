@@ -22,6 +22,15 @@ uploads/*
 *.db
 test.db
 
+# Test cache
+.pytest_cache/
+.pytest_tmp/
+
+# Temp CSV
+*.CSV
+*_students.csv
+*_utf8.csv
+
 # IDE
 .idea/
 .vscode/

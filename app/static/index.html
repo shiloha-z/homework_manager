@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>作业收取管理</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,Segoe UI,sans-serif;background:#f5f5f5;color:#333}
+.nav{background:#1a1a2e;color:#fff;padding:0 24px;display:flex;align-items:center;height:56px;gap:32px}
+.nav h1{font-size:18px;font-weight:600}
+.nav a{color:#aab;text-decoration:none;font-size:14px;cursor:pointer;padding:8px 0;border-bottom:2px solid transparent}
+.nav a:hover,.nav a.active{color:#fff;border-bottom-color:#4fc3f7}
+.main{max-width:1200px;margin:24px auto;padding:0 24px}
+.page{display:none}
+.page.active{display:block}
+.card{background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.1);padding:24px;margin-bottom:16px}
+.card h2{font-size:16px;margin-bottom:16px;color:#1a1a2e}
+.toolbar{display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;align-items:end}
+.toolbar label{font-size:13px;color:#666}
+.toolbar select,.toolbar input,.toolbar button{padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px}
+.toolbar button{background:#1a1a2e;color:#fff;border:none;cursor:pointer;font-weight:500}
+.toolbar button:hover{background:#2d2d44}
+.toolbar button.danger{background:#e53935}
+.toolbar button.green{background:#2e7d32}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;padding:10px 12px;background:#fafafa;border-bottom:2px solid #e0e0e0;font-weight:600;color:#555}
+td{padding:8px 12px;border-bottom:1px solid #f0f0f0}
+tr:hover td{background:#f9f9ff}
+.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:500}
+.badge-ok{background:#e8f5e9;color:#2e7d32}
+.badge-warn{background:#fff3e0;color:#e65100}
+.badge-err{background:#ffebee;color:#c62828}
+.badge-info{background:#e3f2fd;color:#1565c0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:24px}
+.stat{padding:20px;background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.1);text-align:center}
+.stat .num{font-size:32px;font-weight:700;color:#1a1a2e}
+.stat .lbl{font-size:12px;color:#888;margin-top:4px}
+.upload-zone{border:2px dashed #ccc;border-radius:8px;padding:40px;text-align:center;cursor:pointer;transition:.2s}
+.upload-zone:hover,.upload-zone.drag{border-color:#4fc3f7;background:#f0f9ff}
+.upload-zone input{display:none}
+.upload-zone .icon{font-size:48px;margin-bottom:8px}
+.toast{position:fixed;top:16px;right:16px;z-index:999;padding:12px 20px;border-radius:8px;color:#fff;font-size:14px;animation:slide .3s}
+.toast-ok{background:#2e7d32}
+.toast-err{background:#c62828}
+@keyframes slide{from{transform:translateX(100%)}to{transform:translateX(0)}}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:100}
+.modal{background:#fff;border-radius:12px;padding:32px;min-width:400px;max-width:600px}
+.modal h2{margin-bottom:20px}
+.modal label{display:block;font-size:13px;color:#666;margin:12px 0 4px}
+.modal input,.modal select{width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px}
+.modal .btns{display:flex;gap:12px;margin-top:20px;justify-content:flex-end}
+.empty{text-align:center;padding:40px;color:#999}
+.api-key-bar{background:#fff8e1;padding:10px 24px;font-size:13px;display:flex;align-items:center;gap:12px}
+.api-key-bar input{flex:1;padding:6px 10px;border:1px solid #ddd;border-radius:4px;font-size:13px;font-family:monospace}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <h1>作业收取管理</h1>
+  <a class="active" data-page="dashboard">概览</a>
+  <a data-page="courses">课程 & 班级</a>
+  <a data-page="assignments">作业管理</a>
+  <a data-page="students">学生管理</a>
+  <a data-page="submissions">作业提交</a>
+  <a data-page="import">导入 CSV</a>
+</nav>
+
+<div class="api-key-bar">
+  <span>Admin Key:</span>
+  <input id="apiKey" type="password" value="change-me-to-a-secure-random-string" onchange="saveApiKey()">
+  <span style="color:#888;font-size:12px">保存在浏览器</span>
+</div>
+
+<div class="main">
+  <!-- Dashboard -->
+  <div id="page-dashboard" class="page active">
+    <div class="stats" id="statsGrid"></div>
+    <div class="card"><h2>最近提交</h2><div id="recentSubs"></div></div>
+  </div>
+
+  <!-- Courses -->
+  <div id="page-courses" class="page">
+    <div class="card">
+      <h2>课程列表</h2>
+      <div class="toolbar">
+        <button onclick="showAddCourse()">+ 新建课程</button>
+      </div>
+      <div id="courseList"></div>
+    </div>
+    <div class="card" id="classCard" style="display:none">
+      <h2>班级列表 <span id="className" style="color:#888;font-size:14px"></span></h2>
+      <div class="toolbar">
+        <button onclick="showAddClass()">+ 新建班级</button>
+      </div>
+      <div id="classList"></div>
+    </div>
+  </div>
+
+  <!-- Assignments -->
+  <div id="page-assignments" class="page">
+    <div class="card">
+      <h2>作业列表</h2>
+      <div class="toolbar">
+        <label>课程
+          <select id="assignCourseFilter" onchange="loadAssignments()"></select>
+        </label>
+        <button onclick="showAddAssignment()">+ 新建作业</button>
+      </div>
+      <div id="assignmentList"></div>
+    </div>
+  </div>
+
+  <!-- Students -->
+  <div id="page-students" class="page">
+    <div class="card">
+      <h2>学生列表</h2>
+      <div class="toolbar">
+        <label>课程
+          <select id="studentCourseFilter" onchange="loadStudents()"></select>
+        </label>
+        <label>班级
+          <select id="studentClassFilter" onchange="loadStudents()"></select>
+        </label>
+        <span id="studentCount" style="color:#888;font-size:13px"></span>
+      </div>
+      <div id="studentTable"></div>
+    </div>
+  </div>
+
+  <!-- Submissions -->
+  <div id="page-submissions" class="page">
+    <div class="card">
+      <h2>提交记录</h2>
+      <div class="toolbar">
+        <label>作业
+          <select id="subAssignmentFilter" onchange="loadSubmissions()"></select>
+        </label>
+        <label>状态
+          <select id="subStatusFilter" onchange="loadSubmissions()">
+            <option value="">全部</option>
+            <option value="pending">pending</option>
+            <option value="approved">approved</option>
+            <option value="rejected">rejected</option>
+          </select>
+        </label>
+        <button onclick="loadSubmissions()">刷新</button>
+      </div>
+      <div id="submissionTable"></div>
+    </div>
+  </div>
+
+  <!-- Import CSV -->
+  <div id="page-import" class="page">
+    <div class="card">
+      <h2>CSV 导入学生</h2>
+      <p style="color:#666;margin-bottom:16px">列顺序：student_id, name, email, class_name, group_number（只有 student_id 和 name 必填）</p>
+      <div class="toolbar">
+        <label>课程
+          <select id="importCourseId"></select>
+        </label>
+      </div>
+      <div class="upload-zone" id="dropZone" onclick="document.getElementById('csvFile').click()">
+        <div class="icon">📁</div>
+        <div id="dropText">点击选择 CSV 文件，或拖拽到此处</div>
+        <div id="fileName" style="color:#2e7d32;font-size:13px;margin-top:4px"></div>
+        <input type="file" id="csvFile" accept=".csv" onchange="handleFile(this)">
+      </div>
+      <div style="margin-top:16px">
+        <button id="uploadBtn" class="green" style="display:none" onclick="uploadCsv()">上传导入</button>
+      </div>
+      <div id="importResult" style="margin-top:16px"></div>
+    </div>
+  </div>
+</div>
+
+<div id="modalOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modalBox"></div>
+</div>
+
+<script>
+const API = '/api';
+let currentCourseId = null;
+
+function getHeaders() {
+  let key = document.getElementById('apiKey').value;
+  return {'X-Admin-API-Key': key, 'Content-Type': 'application/json'};
+}
+
+function saveApiKey() {
+  localStorage.setItem('adminApiKey', document.getElementById('apiKey').value);
+}
+
+// ── Navigation ──
+document.querySelectorAll('.nav a').forEach(a => {
+  a.addEventListener('click', () => {
+    document.querySelectorAll('.nav a').forEach(x => x.classList.remove('active'));
+    a.classList.add('active');
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page-' + a.dataset.page).classList.add('active');
+    let page = a.dataset.page;
+    if (page === 'dashboard') loadDashboard();
+    if (page === 'courses') loadCourses();
+    if (page === 'assignments') loadAssignmentFilters();
+    if (page === 'students') loadStudentFilters();
+    if (page === 'submissions') loadSubFilters();
+    if (page === 'import') loadImportCourses();
+  });
+});
+
+// ── Toast ──
+function toast(msg, ok) {
+  let t = document.createElement('div');
+  t.className = 'toast ' + (ok ? 'toast-ok' : 'toast-err');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+// ── API helpers ──
+async function apiGet(path) {
+  let r = await fetch(API + path, {headers: getHeaders()});
+  return r.json();
+}
+
+async function apiPost(path, body) {
+  let r = await fetch(API + path, {method: 'POST', headers: getHeaders(), body: JSON.stringify(body)});
+  return r.json();
+}
+
+async function apiDelete(path) {
+  let r = await fetch(API + path, {method: 'DELETE', headers: getHeaders()});
+  return r.json();
+}
+
+// ── Dashboard ──
+async function loadDashboard() {
+  let stats = await apiGet('/admin/stats');
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat"><div class="num">${stats.courses||0}</div><div class="lbl">课程</div></div>
+    <div class="stat"><div class="num">${stats.students||0}</div><div class="lbl">学生</div></div>
+    <div class="stat"><div class="num">${stats.assignments||0}</div><div class="lbl">作业</div></div>
+    <div class="stat"><div class="num">${stats.submissions_total||0}</div><div class="lbl">提交总数</div></div>
+    <div class="stat"><div class="num">${stats.submissions_approved||0}</div><div class="lbl">已通过</div></div>
+    <div class="stat"><div class="num">${stats.submissions_rejected||0}</div><div class="lbl">已退回</div></div>
+  `;
+
+  let [subs, assignments] = await Promise.all([
+    apiGet('/submissions?limit=10'),
+    apiGet('/assignments')
+  ]);
+  let assignMap = {};
+  assignments.forEach(a => assignMap[a.id] = a.title);
+  let html = '<table><tr><th>ID</th><th>学生</th><th>作业</th><th>状态</th><th>时间</th><th>文件</th></tr>';
+  if (!subs.items || subs.items.length === 0) {
+    html += '<tr><td colspan="6" class="empty">暂无提交</td></tr>';
+  } else {
+    subs.items.forEach(s => {
+      let badge = s.status === 'approved' ? 'badge-ok' : s.status === 'rejected' ? 'badge-err' : 'badge-warn';
+      let files = s.files ? s.files.map(f => `<a href="/api/submissions/files/${f.id}/download" style="color:#1565c0">${f.original_filename}</a>`).join(', ') : '-';
+      html += `<tr><td>${s.id}</td><td>${s.student_id}</td><td>${assignMap[s.assignment_id] || s.assignment_id}</td>
+        <td><span class="badge ${badge}">${s.status}</span></td>
+        <td>${new Date(s.submitted_at).toLocaleString()}</td><td>${files}</td></tr>`;
+    });
+  }
+  html += '</table>';
+  document.getElementById('recentSubs').innerHTML = html;
+}
+
+// ── Courses & Classes ──
+async function loadCourses() {
+  let courses = await apiGet('/courses');
+  let html = '<table><tr><th>ID</th><th>名称</th><th>代码</th><th>创建时间</th><th>操作</th></tr>';
+  courses.forEach(c => {
+    html += `<tr><td>${c.id}</td><td>${c.name}</td><td>${c.code}</td>
+      <td>${new Date(c.created_at).toLocaleString()}</td>
+      <td>
+        <a href="#" onclick="selectCourse(${c.id},'${c.name.replace(/'/g,"\\'")}')" style="color:#1565c0">查看班级</a>
+        <button onclick="deleteCourse(${c.id})" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;margin-left:12px" title="删除课程及关联数据">删除</button>
+      </td></tr>`;
+  });
+  html += '</table>';
+  document.getElementById('courseList').innerHTML = html;
+}
+
+async function deleteCourse(id) {
+  if (!confirm('确定删除此课程？将同时删除关联的班级、学生和提交记录。')) return;
+  try {
+    let r = await fetch(API + '/courses/' + id, {method: 'DELETE', headers: getHeaders()});
+    if (r.ok) {
+      toast('课程已删除', true);
+      loadCourses();
+      document.getElementById('classCard').style.display = 'none';
+    } else {
+      let err = await r.json();
+      toast('删除失败: ' + (err.detail || r.status), false);
+    }
+  } catch(e) {
+    toast('删除失败: ' + e.message, false);
+  }
+}
+
+async function selectCourse(id, name) {
+  currentCourseId = id;
+  document.getElementById('classCard').style.display = 'block';
+  document.getElementById('className').textContent = '- ' + name;
+  let classes = await apiGet('/courses/' + id + '/classes');
+  let html = '<table><tr><th>ID</th><th>班级名称</th><th>创建时间</th><th>操作</th></tr>';
+  classes.forEach(c => {
+    html += `<tr><td>${c.id}</td><td>${c.name}</td><td>${new Date(c.created_at).toLocaleString()}</td>
+      <td><button onclick="deleteClass(${id},${c.id})" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px">删除</button></td></tr>`;
+  });
+  if (classes.length === 0) html += '<tr><td colspan="4" class="empty">暂无班级</td></tr>';
+  html += '</table>';
+  document.getElementById('classList').innerHTML = html;
+}
+
+async function deleteClass(courseId, classId) {
+  if (!confirm('确定删除此班级？')) return;
+  try {
+    let r = await fetch(API + '/courses/' + courseId + '/classes/' + classId, {method: 'DELETE', headers: getHeaders()});
+    if (r.ok) {
+      toast('班级已删除', true);
+      selectCourse(courseId, '');
+    } else {
+      let err = await r.json();
+      toast('删除失败: ' + (err.detail || r.status), false);
+    }
+  } catch(e) {
+    toast('删除失败: ' + e.message, false);
+  }
+}
+
+// ── Modal helpers ──
+let modalCallback = null;
+
+function showModal(title, fields, cb) {
+  let html = '<h2>' + title + '</h2>';
+  fields.forEach(f => {
+    html += `<label>${f.label}</label>`;
+    html += `<input id="modal_field_${f.id}" type="${f.type||'text'}" placeholder="${f.placeholder||''}" style="width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px">`;
+  });
+  html += '<div class="btns"><button onclick="closeModal()">取消</button><button class="green" id="modalOkBtn">确定</button></div>';
+  document.getElementById('modalBox').innerHTML = html;
+  document.getElementById('modalOverlay').style.display = 'flex';
+  document.getElementById('modalOkBtn').onclick = () => {
+    let values = {};
+    fields.forEach(f => {
+      values[f.id] = document.getElementById('modal_field_' + f.id).value;
+    });
+    closeModal();
+    if (cb) cb(values);
+  };
+  // Enter key submits
+  setTimeout(() => {
+    let first = document.getElementById('modal_field_' + fields[0].id);
+    if (first) first.focus();
+    document.getElementById('modalBox').onkeydown = (e) => {
+      if (e.key === 'Enter') document.getElementById('modalOkBtn').click();
+    };
+  }, 100);
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').style.display = 'none';
+}
+
+function showAddCourse() {
+  showModal('新建课程', [
+    {id:'name', label:'课程名称', placeholder:'如：数据结构'},
+    {id:'code', label:'课程代码', placeholder:'如：CS201'},
+  ], async (v) => {
+    if (!v.name || !v.code) { toast('请填写完整', false); return; }
+    try {
+      let c = await apiPost('/courses', {name:v.name, code:v.code});
+      if (c.id) { toast('课程已创建', true); loadCourses(); }
+      else toast('创建失败', false);
+    } catch(e) { toast('创建失败: ' + e.message, false); }
+  });
+}
+
+function showAddClass() {
+  if (!currentCourseId) { toast('请先点击课程行的"查看班级"', false); return; }
+  showModal('新建班级', [
+    {id:'name', label:'班级名称', placeholder:'如：1班'},
+  ], async (v) => {
+    if (!v.name) { toast('请填写班级名称', false); return; }
+    try {
+      let c = await apiPost('/courses/' + currentCourseId + '/classes', {name:v.name});
+      if (c.id) { toast('班级已创建', true); selectCourse(currentCourseId, ''); }
+      else toast('创建失败', false);
+    } catch(e) { toast('创建失败: ' + e.message, false); }
+  });
+}
+
+// ── Assignments ──
+async function loadAssignmentFilters() {
+  let courses = await apiGet('/courses');
+  document.getElementById('assignCourseFilter').innerHTML = '<option value="">选择课程...</option>' + courses.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+}
+
+async function loadAssignments() {
+  let courseId = document.getElementById('assignCourseFilter').value;
+  if (!courseId) { document.getElementById('assignmentList').innerHTML = '<div class="empty">请先选择课程</div>'; return; }
+  let assignments = await apiGet('/assignments?course_id=' + courseId);
+  let html = '<table><tr><th>ID</th><th>标题</th><th>说明</th><th>允许类型</th><th>文件数</th><th>截止时间</th><th>补交</th><th>操作</th></tr>';
+  if (assignments.length === 0) {
+    html += '<tr><td colspan="8" class="empty">暂无作业</td></tr>';
+  } else {
+    for (let a of assignments) {
+      let rules = null;
+      try { rules = await apiGet('/assignments/' + a.id + '/rules'); } catch(e) {}
+      let exts = rules?.allowed_extensions?.join(', ') || '-';
+      let files = rules ? `${rules.min_files||1}-${rules.max_files||99}` : '-';
+      let deadline = rules?.deadline ? new Date(rules.deadline).toLocaleString() : '-';
+      let late = rules?.allow_late ? '是' : '否';
+      html += `<tr><td>${a.id}</td><td><b>${a.title}</b></td><td>${a.description||'-'}</td>
+        <td>${exts}</td><td>${files}</td><td>${deadline}</td><td>${late}</td>
+        <td>
+          <button onclick="editRules(${a.id},'${a.title}')" style="background:none;border:none;color:#1565c0;cursor:pointer;font-size:13px">编辑规则</button>
+          <button onclick="deleteAssignment(${a.id})" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;margin-left:8px">删除</button>
+        </td></tr>`;
+    }
+  }
+  html += '</table>';
+  document.getElementById('assignmentList').innerHTML = html;
+}
+
+function showAddAssignment() {
+  let courseId = document.getElementById('assignCourseFilter').value;
+  if (!courseId) { toast('请先选择课程', false); return; }
+  showModal('新建作业', [
+    {id:'title', label:'作业标题', placeholder:'如：通信原理作业'},
+    {id:'desc', label:'说明（可选）', placeholder:'如：第三章课后习题'},
+    {id:'exts', label:'允许文件后缀（逗号分隔）', placeholder:'pdf,docx,zip'},
+    {id:'maxsize', label:'单文件最大 MB', type:'number', placeholder:'10'},
+    {id:'minf', label:'最少附件数', type:'number', placeholder:'1'},
+    {id:'maxf', label:'最多附件数', type:'number', placeholder:'3'},
+    {id:'deadline', label:'截止时间（可选）', placeholder:'2026-06-10 23:59'},
+    {id:'late', label:'允许补交？(yes/no)', placeholder:'no'},
+  ], async (v) => {
+    if (!v.title) { toast('请填写作业标题', false); return; }
+    try {
+      let a = await apiPost('/assignments', {title:v.title, description:v.desc||null, course_id:parseInt(courseId)});
+      if (!a.id) { toast('创建失败', false); return; }
+      let exts = v.exts ? v.exts.split(',').map(s=>s.trim()).filter(Boolean) : null;
+      let rulesBody = {};
+      if (exts) rulesBody.allowed_extensions = exts;
+      if (v.maxsize) rulesBody.max_file_size_bytes = parseInt(v.maxsize) * 1048576;
+      if (v.minf) rulesBody.min_files = parseInt(v.minf);
+      if (v.maxf) rulesBody.max_files = parseInt(v.maxf);
+      if (v.deadline) rulesBody.deadline = new Date(v.deadline).toISOString();
+      if (v.late && v.late.toLowerCase() === 'yes') rulesBody.allow_late = true;
+      await apiPost('/assignments/' + a.id + '/rules', rulesBody);
+      toast('作业已创建', true);
+      loadAssignments();
+    } catch(e) { toast('创建失败: ' + e.message, false); }
+  });
+}
+
+function editRules(assignId, title) {
+  showModal('编辑规则 - ' + title, [
+    {id:'exts', label:'允许文件后缀（逗号分隔）', placeholder:'pdf,docx,zip'},
+    {id:'maxsize', label:'单文件最大 MB', type:'number', placeholder:'10'},
+    {id:'minf', label:'最少附件数', type:'number', placeholder:'1'},
+    {id:'maxf', label:'最多附件数', type:'number', placeholder:'3'},
+    {id:'deadline', label:'截止时间', placeholder:'2026-06-10 23:59'},
+    {id:'late', label:'允许补交？(yes/no)', placeholder:'no'},
+  ], async (v) => {
+    let body = {};
+    if (v.exts) body.allowed_extensions = v.exts.split(',').map(s=>s.trim()).filter(Boolean);
+    if (v.maxsize) body.max_file_size_bytes = parseInt(v.maxsize) * 1048576;
+    if (v.minf) body.min_files = parseInt(v.minf);
+    if (v.maxf) body.max_files = parseInt(v.maxf);
+    if (v.deadline) body.deadline = new Date(v.deadline).toISOString();
+    if (v.late && v.late.toLowerCase() === 'yes') body.allow_late = true;
+    try {
+      await apiPost('/assignments/' + assignId + '/rules', body);
+      toast('规则已更新', true);
+      loadAssignments();
+    } catch(e) { toast('更新失败: ' + e.message, false); }
+  });
+}
+
+async function deleteAssignment(id) {
+  if (!confirm('确定删除此作业？将同时删除关联的提交记录。')) return;
+  try {
+    let r = await fetch(API + '/assignments/' + id, {method:'DELETE', headers:getHeaders()});
+    if (r.ok) { toast('作业已删除', true); loadAssignments(); }
+    else { let e = await r.json(); toast('删除失败: ' + (e.detail||r.status), false); }
+  } catch(e) { toast('删除失败: ' + e.message, false); }
+}
+
+// ── Students ──
+async function loadStudentFilters() {
+  let courses = await apiGet('/courses');
+  let sel = document.getElementById('studentCourseFilter');
+  sel.innerHTML = '<option value="">全部课程</option>' + courses.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  await loadStudents();
+}
+
+async function loadStudents() {
+  let courseId = document.getElementById('studentCourseFilter').value;
+  let classId = document.getElementById('studentClassFilter').value;
+  let params = [];
+  if (courseId) params.push('course_id=' + courseId);
+  if (classId) params.push('class_id=' + classId);
+  let url = '/students' + (params.length ? '?' + params.join('&') : '');
+
+  // Load classes for filter
+  if (courseId) {
+    let classes = await apiGet('/courses/' + courseId + '/classes');
+    document.getElementById('studentClassFilter').innerHTML = '<option value="">全部班级</option>' + classes.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  }
+
+  let students = await apiGet(url);
+  document.getElementById('studentCount').textContent = `共 ${students.length} 人`;
+  let html = '<table><tr><th>学号</th><th>姓名</th><th>邮箱</th><th>班级</th><th>小组</th></tr>';
+  students.forEach(s => {
+    html += `<tr><td>${s.student_id}</td><td>${s.name}</td><td>${s.email||'-'}</td>
+      <td>${s.class_name||'-'}</td><td>${s.group_number||'-'}</td></tr>`;
+  });
+  if (students.length === 0) html += '<tr><td colspan="5" class="empty">无数据</td></tr>';
+  html += '</table>';
+  document.getElementById('studentTable').innerHTML = html;
+}
+
+// ── Submissions ──
+async function loadSubFilters() {
+  let assignments = await apiGet('/assignments');
+  document.getElementById('subAssignmentFilter').innerHTML = '<option value="">全部作业</option>' + assignments.map(a => `<option value="${a.id}">${a.title}</option>`).join('');
+  await loadSubmissions();
+}
+
+async function loadSubmissions() {
+  let assignId = document.getElementById('subAssignmentFilter').value;
+  let status = document.getElementById('subStatusFilter').value;
+  let params = ['limit=200'];
+  if (assignId) params.push('assignment_id=' + assignId);
+  if (status) params.push('status=' + status);
+
+  let [courses, students, assignments] = await Promise.all([
+    apiGet('/courses'),
+    apiGet('/students'),
+    apiGet('/assignments')
+  ]);
+
+  let courseMap = {};
+  courses.forEach(c => courseMap[c.id] = c.name);
+  let assignMap = {};
+  assignments.forEach(a => assignMap[a.id] = a.title);
+
+  let data = await apiGet('/submissions?' + params.join('&'));
+  let html = '<table><tr><th>ID</th><th>学生</th><th>课程</th><th>作业</th><th>状态</th><th>超期</th><th>提交时间</th><th>文件</th><th>审核结果</th></tr>';
+  if (!data.items || data.items.length === 0) {
+    html += '<tr><td colspan="9" class="empty">暂无提交记录</td></tr>';
+  } else {
+    data.items.forEach(s => {
+      let student = students ? students.find(st => st.id === s.student_id) : null;
+      let studentName = student ? `${student.student_id} ${student.name}` : s.student_id;
+      let courseName = student ? (courseMap[student.course_id] || '-') : '-';
+      let badge = s.status === 'approved' ? 'badge-ok' : s.status === 'rejected' ? 'badge-err' : 'badge-warn';
+      let files = s.files ? s.files.map(f => `<a href="/api/submissions/files/${f.id}/download" style="color:#1565c0">${f.original_filename}</a>`).join('<br>') : '-';
+      let reviews = s.review_results ? s.review_results.map(r =>
+        `<span class="badge ${r.passed ? 'badge-ok' : 'badge-err'}">${r.rule_name}</span>`
+      ).join(' ') : '-';
+      html += `<tr><td>${s.id}</td><td>${studentName}</td><td>${courseName}</td>
+        <td>${assignMap[s.assignment_id] || '#'+s.assignment_id}</td>
+        <td><span class="badge ${badge}">${s.status}</span></td>
+        <td>${s.is_late ? '<span class="badge badge-warn">超期</span>' : '-'}</td>
+        <td>${new Date(s.submitted_at).toLocaleString()}</td>
+        <td>${files}</td><td>${reviews}</td></tr>`;
+    });
+  }
+  html += '</table>';
+  document.getElementById('submissionTable').innerHTML = html;
+}
+
+// ── CSV Import ──
+async function loadImportCourses() {
+  let courses = await apiGet('/courses');
+  document.getElementById('importCourseId').innerHTML = '<option value="">选择课程...</option>' + courses.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+}
+
+let csvFileObj = null;
+function handleFile(input) {
+  if (input.files[0]) {
+    csvFileObj = input.files[0];
+    document.getElementById('fileName').textContent = '已选择: ' + input.files[0].name;
+    document.getElementById('uploadBtn').style.display = 'inline-block';
+    document.getElementById('dropText').textContent = '点击更换文件';
+  }
+}
+
+// Drag & drop
+let dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('drag');
+  if (e.dataTransfer.files[0]) {
+    let dt = new DataTransfer();
+    dt.items.add(e.dataTransfer.files[0]);
+    document.getElementById('csvFile').files = dt.files;
+    handleFile(document.getElementById('csvFile'));
+  }
+});
+
+async function uploadCsv() {
+  let courseId = document.getElementById('importCourseId').value;
+  if (!courseId) { toast('请先选择课程', false); return; }
+  if (!csvFileObj) { toast('请先选择 CSV 文件', false); return; }
+
+  let form = new FormData();
+  form.append('course_id', courseId);
+  form.append('file', csvFileObj);
+
+  let btn = document.getElementById('uploadBtn');
+  btn.disabled = true;
+  btn.textContent = '导入中...';
+
+  let key = document.getElementById('apiKey').value;
+  let r = await fetch(API + '/students/import-csv', {
+    method: 'POST',
+    headers: {'X-Admin-API-Key': key},
+    body: form
+  });
+  let result = await r.json();
+
+  btn.disabled = false;
+  btn.textContent = '上传导入';
+  let html = `<p>✅ 导入完成 | 新增 <b>${result.created}</b> 人，跳过 <b>${result.skipped}</b> 人</p>`;
+  if (result.errors && result.errors.length > 0) {
+    html += '<p style="color:#c62828;margin-top:8px">⚠ 错误:</p><ul style="color:#c62828">';
+    result.errors.forEach(e => html += '<li>' + e + '</li>');
+    html += '</ul>';
+  }
+  document.getElementById('importResult').innerHTML = html;
+  toast('导入完成: ' + result.created + ' 新增, ' + result.skipped + ' 跳过', result.errors.length === 0);
+}
+
+// ── Init ──
+let savedKey = localStorage.getItem('adminApiKey');
+if (savedKey) document.getElementById('apiKey').value = savedKey;
+loadDashboard();
+</script>
+</body>
+</html>
